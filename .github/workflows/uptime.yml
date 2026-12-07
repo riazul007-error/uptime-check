@@ -1,0 +1,40 @@
+name: uptime
+
+# Asks one public address whether it is answering. A failed run is what sends the alert email:
+# GitHub emails the account that last edited the schedule below.
+on:
+  schedule:
+    # Every 10 minutes, at minutes 7, 17, 27, 37, 47 and 57 (off the busy top of the hour).
+    - cron: "7-59/10 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ask the health address, retry once after 30 seconds
+        shell: bash
+        env:
+          URL: https://app.inroomly.com/v1/health
+        run: |
+          check() {
+            local out code text
+            out=$(curl -sS --max-time 20 -w '\n%{http_code}' "$URL" 2>&1) || { echo "No answer: ${out:0:300}"; return 1; }
+            code=${out##*$'\n'}
+            text=${out%$'\n'*}
+            if [ "$code" = "200" ] && printf '%s' "$text" | grep -q '"ok":true'; then
+              echo "OK: HTTP $code"
+              return 0
+            fi
+            echo "Not OK: HTTP $code, answer: ${text:0:300}"
+            return 1
+          }
+          if check; then exit 0; fi
+          echo "First try failed. Trying once more in 30 seconds."
+          sleep 30
+          if check; then exit 0; fi
+          echo "::error title=App is not answering::$URL failed twice, 30 seconds apart."
+          exit 1
